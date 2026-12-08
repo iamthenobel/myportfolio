@@ -1,18 +1,61 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import Home from "./pages/Home";
-import Messages from "./pages/Messages";
-import CreateBlog from "./pages/CreateBlog";
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, Github, Globe, Linkedin, MessageCircle } from 'lucide-react';
+import { Nav } from './components/Nav.jsx';
+const Admin = lazy(() => import('./pages/Admin.jsx').then(module => ({default:module.Admin})));
+const Blog = lazy(() => import('./pages/Blog.jsx').then(module => ({default:module.BlogIndex})));
+const BlogPost = lazy(() => import('./pages/Blog.jsx').then(module => ({default:module.BlogPost})));
+import { hasSupabase, supabase } from './lib/supabase.js';
 
-function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/messages" element={<Messages />} />
-        <Route path="/create-blog" element={<CreateBlog />} />
-      </Routes>
-    </BrowserRouter>
-  );
+const socials = { github: 'https://github.com/iamthenobel', linkedin: 'https://www.linkedin.com/in/the-boss-4585b4321/', whatsapp: 'https://wa.me/2347071337953', website: 'https://www.hashee.space' };
+const sampleProjects = [
+  { title: 'MySpace — Digital Space', category: 'Full stack · File storage', description: 'A personal space for storing favorite links, images, and notes.', image: 'photo-1460925895917-afdab827c52f', url: 'https://myspacely.netlify.app/' },
+  { title: 'Hashée Music', category: 'React · TypeScript · Vite', description: 'A responsive music promo page recreation. Static demo; no payments or account actions.', image: 'photo-1516280440614-37939bbacd81', url: 'https://hasheemusic.netlify.app/' },
+  { title: 'Hash Messenger', category: 'Realtime · Messaging', description: 'A messaging product with realtime architecture and encrypted conversations.', image: 'photo-1558655146-d09347e92766', url: 'https://hash-messenger.netlify.app/' },
+];
+
+function useReveal(deps = []) {
+  useEffect(() => {
+    const els = document.querySelectorAll('[data-reveal]');
+    if (!('IntersectionObserver' in window)) { els.forEach((el) => el.classList.add('is-visible')); return; }
+    const io = new IntersectionObserver((entries) => entries.forEach((entry) => { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); io.unobserve(entry.target); } }), { threshold: .14 });
+    els.forEach((el) => io.observe(el)); return () => io.disconnect();
+  }, deps);
 }
 
-export default App;
+function SocialLinks() { return <div className="socials"><a href={socials.github} target="_blank" rel="noreferrer" aria-label="GitHub"><Github size={17}/></a><a href={socials.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn"><Linkedin size={17}/></a><a href={socials.whatsapp} target="_blank" rel="noreferrer" aria-label="WhatsApp"><MessageCircle size={17}/></a><a href={socials.website} target="_blank" rel="noreferrer" aria-label="Website"><Globe size={17}/></a></div>; }
+
+function ProjectCard({ project, index }) { const image = /^https?:\/\//i.test(project.image || '') ? project.image : `https://images.unsplash.com/${project.image}?auto=format&fit=crop&w=1200&q=75`; return <a className="project-card reveal" data-reveal style={{'--delay': `${index * 90}ms`}} href={project.url} target="_blank" rel="noreferrer"><div className="project-image"><img loading="lazy" decoding="async" src={image} alt={`${project.title} project preview`} /><span className="image-arrow"><ArrowUpRight size={20}/></span></div><div className="project-meta"><div><p className="eyebrow">{project.category}</p><h3>{project.title}</h3><p className="muted">{project.description}</p></div><ArrowDownRight className="project-link" size={21}/></div></a>; }
+
+function Home() {
+  const [projects, setProjects] = useState(hasSupabase ? [] : sampleProjects);
+  const [posts, setPosts] = useState([]);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const formRef = useRef(null);
+  useReveal([projects, posts]);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.from('projects').select('id,title,category,summary,cover_image,live_url').eq('published', true).order('sort_order').then(({data}) => { if (data?.length) setProjects(data.map(p => ({title:p.title,category:p.category || 'Selected work',description:p.summary,image:p.cover_image,url:p.live_url || socials.github}))); });
+    supabase.from('posts').select('id,title,excerpt,cover_image,slug,published_at').eq('published',true).order('published_at',{ascending:false}).limit(3).then(({data}) => setPosts(data || []));
+  }, []);
+  const submit = async (event) => {
+    event.preventDefault(); const form = event.currentTarget; const data = Object.fromEntries(new FormData(form)); setBusy(true); setStatus('');
+    try { const response = await fetch('/.netlify/functions/contact', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,type:'contact'})}); if (!response.ok) throw new Error('Please try again or email me directly.'); form.reset(); setStatus('Thanks — your note is on its way.'); }
+    catch (error) { setStatus(error.message || 'Message could not be sent. Please email hello@hashee.space.'); } finally { setBusy(false); }
+  };
+  const submitProject = async (event) => { event.preventDefault(); const form = event.currentTarget; const data=Object.fromEntries(new FormData(form)); setBusy(true); setStatus(''); try { const response=await fetch('/.netlify/functions/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,type:'project_request'})}); if(!response.ok) throw new Error('Please try again or reach out on WhatsApp.'); form.reset(); setStatus('Project brief received. I’ll be in touch soon.'); } catch(error) { setStatus(error.message); } finally { setBusy(false); } };
+  return <><Nav/><main>
+    <section className="hero shell" id="top"><div className="hero-copy"><p className="availability"><span className="pulse-dot"/> Independent developer · Available for select projects</p><h1>I make digital things<br/><span>feel a little more human.</span></h1><p className="hero-intro">I’m Emmanuel, a software developer and designer who turns thoughtful ideas into useful, considered experiences for the web.</p><div className="hero-actions"><a className="button button-dark" href="#work">Explore my work <ArrowDown size={16}/></a><a className="text-link" href="#contact">Start a conversation <ArrowUpRight size={16}/></a></div><SocialLinks/></div><div className="hero-art" aria-label="Abstract animated illustration"><div className="art-orbit orbit-a"/><div className="art-orbit orbit-b"/><div className="art-center"><span>EA</span><small>building with care</small></div><span className="art-note note-one">✳ curiosity</span><span className="art-note note-two">code + craft</span><div className="art-spark">✳</div></div><a className="scroll-hint" href="#work">Scroll to explore <ArrowDown size={14}/></a></section>
+    <section className="section work-section" id="work"><div className="shell"><div className="section-heading reveal" data-reveal><div><p className="eyebrow">A few things I’ve made</p><h2>Selected work<span className="accent">.</span></h2></div><p className="section-side">Small details, useful ideas,<br/>and a little bit of play.</p></div><div className="project-grid">{projects.map((p,i)=><ProjectCard key={p.title} project={p} index={i}/>)}</div></div></section>
+    <section className="about-section section" id="about"><div className="shell about-grid"><div className="about-photo reveal" data-reveal><img loading="lazy" decoding="async" src="https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=850&q=75" alt="Bright creative studio workspace"/><span className="photo-caption">Lagos, NG · working everywhere</span></div><div className="about-copy reveal" data-reveal><p className="eyebrow">A little about me</p><h2>Good work starts<br/>with <span className="serif-accent">understanding.</span></h2><p>I partner with people who care about what they put into the world. Together, we make clear, accessible digital products that are as enjoyable to use as they are to build.</p><p>My work moves between interface design and full-stack development. I like asking better questions, keeping the technology practical, and sweating the small stuff that makes an experience feel right.</p><div className="skill-list"><span>React & TypeScript</span><span>Product thinking</span><span>Node & Supabase</span><span>Design systems</span></div><a className="text-link" href="https://raw.githubusercontent.com/iamthenobel/myportfolio/main/client/src/assets/Agada_Emmanuel_Final_Resume.pdf" target="_blank" rel="noreferrer">View my résumé <ArrowUpRight size={16}/></a></div></div></section>
+    <section className="services section"><div className="shell"><div className="section-heading reveal" data-reveal><div><p className="eyebrow">Ways we can work together</p><h2>From first sketch<br/>to <span className="serif-accent">first hello.</span></h2></div><p className="section-side">Thoughtful collaboration<br/>for ambitious ideas.</p></div><div className="service-grid">{[['01','Websites & digital experiences','Fast, responsive websites that make your work easy to understand and a pleasure to explore.'],['02','Product design & development','From early prototype to a polished product, I help turn complexity into a clear experience.'],['03','Creative engineering','Interactive details and useful integrations that bring a brand’s personality to the browser.']].map(([n,t,d])=><article className="service-card reveal" data-reveal key={n}><span>{n}</span><h3>{t}</h3><p>{d}</p><ArrowUpRight size={18}/></article>)}</div></div></section>
+    <section className="notes-section section" id="notes"><div className="shell"><div className="section-heading reveal" data-reveal><div><p className="eyebrow">Things I’m thinking about</p><h2>Notes from the desk<span className="accent">.</span></h2></div><Link className="text-link" to="/blog">All notes <ArrowRight size={16}/></Link></div><div className="notes-grid">{posts.length ? posts.map(p=><a className="note-card" key={p.id} href={`/blog/${p.slug}`}><p className="eyebrow">{new Date(p.published_at).toLocaleDateString('en',{month:'long',year:'numeric'})}</p><h3>{p.title}</h3><p className="muted">{p.excerpt}</p><span>Read note <ArrowUpRight size={15}/></span></a>) : <article className="note-empty"><span className="note-symbol">✳</span><h3>More notes, soon.</h3><p className="muted">I’m collecting a few thoughts to share here.</p></article>}</div></div></section>
+    <section className="contact-section section" id="contact"><div className="shell contact-grid"><div className="contact-copy reveal" data-reveal><p className="eyebrow">Have something in mind?</p><h2>Let’s make<br/><span className="serif-accent">it happen.</span></h2><p>Tell me a little about what you’re building. I’ll get back to you within a couple of working days.</p><a className="email-link" href="mailto:emmanuel@hashee.space">emmanuel@hashee.space <ArrowUpRight size={16}/></a><a className="whatsapp-link" href={socials.whatsapp} target="_blank" rel="noreferrer">Or message me on WhatsApp <ArrowUpRight size={15}/></a></div><form className="contact-form reveal" data-reveal onSubmit={submit} ref={formRef}><label>Your name<input name="name" autoComplete="name" required placeholder="What should I call you?"/></label><label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@example.com"/></label><label>What’s on your mind?<textarea name="message" rows="4" required placeholder="A quick note is perfect."/></label><button className="button button-dark" disabled={busy}>{busy?'Sending…':'Send your note'} <ArrowUpRight size={15}/></button>{status&&<p className="form-status" role="status">{status}</p>}</form></div></section>
+    <section className="request-section section" id="request"><div className="shell request-grid"><div className="request-intro reveal" data-reveal><p className="eyebrow">Ready to get specific?</p><h2>Tell me about<br/>your <span className="serif-accent">project.</span></h2><p>A few details help me understand what you need, what matters most, and how I can help.</p></div><form className="request-form reveal" data-reveal onSubmit={submitProject}><div className="form-row"><label>Your name<input name="name" required placeholder="Name"/></label><label>Work email<input name="email" type="email" required placeholder="you@company.com"/></label></div><div className="form-row"><label>What do you need?<select name="service" required defaultValue=""><option value="" disabled>Select a service</option><option>Website design & development</option><option>Product design & development</option><option>Creative development</option><option>Something else</option></select></label><label>Estimated budget<select name="budget" defaultValue=""><option value="" disabled>Choose a range</option><option>Under $1,000</option><option>$1,000–$5,000</option><option>$5,000–$15,000</option><option>$15,000+</option><option>Not sure yet</option></select></label></div><label>Project details<textarea name="details" rows="5" required placeholder="What are you hoping to make? What would success look like? Any timing in mind?"/></label><button className="button button-dark" disabled={busy}>{busy?'Sending…':'Send project brief'} <ArrowUpRight size={15}/></button>{status&&<p className="form-status" role="status">{status}</p>}</form></div></section>
+  </main><footer className="footer"><div className="shell footer-inner"><a className="brand" href="#top"><span className="brand-mark">e.</span><span>Emmanuel Agada</span></a><p>Designed & built with care <span className="accent">✳</span> © {new Date().getFullYear()}</p><SocialLinks/><Link to="/admin" className="admin-link">Admin</Link></div></footer></>;
+}
+
+function MissingSetup() { return <main className="setup-page"><span className="brand-mark">e.</span><p className="eyebrow">One small setup step</p><h1>Connect your Supabase project</h1><p>Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to your client environment. Public contact forms use the Netlify function and need <code>RESEND_API_KEY</code> deployed.</p><Link to="/" className="button button-dark">Back to portfolio <ArrowRight size={16}/></Link></main>; }
+
+export default function App() { const location=useLocation(); useEffect(()=>{if(location.hash)document.querySelector(location.hash)?.scrollIntoView();else window.scrollTo(0,0);},[location.pathname]); return <Suspense fallback={<div className="page-loading" role="status">Loading…</div>}><Routes><Route path="/" element={<Home/>}/><Route path="/admin" element={<Admin/>}/><Route path="/blog" element={<Blog/>}/><Route path="/blog/:slug" element={<BlogPost/>}/><Route path="*" element={<MissingSetup/>}/></Routes></Suspense>; }
